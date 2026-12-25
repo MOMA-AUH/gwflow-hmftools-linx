@@ -42,7 +42,10 @@ def check_fit(directory):
     assert deletion["coordsEnd"] == "chr21:33599251:-1"
     assert deletion["clusterId"] in {row["clusterId"] for row in read("clusters")}
     assert any(row["gene"] == "TEST21" for row in read("breakend"))
-    assert not read("fusion")
+    fusion, = read("fusion")
+    assert (fusion["name"], fusion["reportedType"], fusion["phased"]) == (
+        "TEST21_TEST22", "KNOWN_PAIR", "INFRAME"
+    ), fusion
     for suffix in ("drivers", "links", "driver.catalog"):
         read(suffix)
     return len(calls)

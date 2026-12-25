@@ -25,5 +25,6 @@ From example run `gwflow -b local workers -n 2 --max-memory 4g` in another
 terminal. Run `gwflow -b local run` and `gwflow -b local wait`.
 The included files are synthetic PURPLE 4.4 results from a simulated
 deletion placed on chr21 and artificial profiles, genes, and annotations.
-The deletion overlaps TEST21. No gene fusion is expected. Use these data
+The synthetic transcripts place both breakends in introns. LINX reports
+the invented in-frame fusion TEST21_TEST22. Use these data
 only for testing. See [release instructions](docs/releasing.md).
