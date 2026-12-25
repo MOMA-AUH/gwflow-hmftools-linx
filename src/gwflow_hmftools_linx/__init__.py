@@ -1,6 +1,6 @@
-from .inputs import TextInput
-from .parameters import CountParameters
-from .resources import Resources
-from .task import count_lines
+"""Somatic structural variant interpretation with LINX."""
 
-__all__ = ["TextInput", "CountParameters", "Resources", "count_lines"]
+from .inputs import LinxReference
+from .task import linx
+
+__all__ = ["LinxReference", "linx"]

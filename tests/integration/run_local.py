@@ -1,6 +1,7 @@
 """Exercise the same workflow a user runs, against a fresh Conda installation."""
 
 import argparse
+import csv
 import hashlib
 import json
 import os
@@ -17,7 +18,7 @@ from gwf.backends.local import get_socket_path
 
 ROOT = Path(__file__).resolve().parents[2]
 GWFLOW = Path(sys.prefix, "bin", "gwflow")
-TASK = "summary__example"
+TASK = "linx__example"
 
 
 def gwflow(*args):
@@ -30,29 +31,52 @@ def status():
     return row
 
 
+def check_fit(directory):
+    def read(suffix):
+        with (directory / f"T.linx.{suffix}.tsv").open() as stream:
+            return list(csv.DictReader(stream, delimiter="\t"))
+
+    calls = read("svs")
+    deletion, = (r for r in calls if r["type"] == "DEL")
+    assert deletion["coordsStart"] == "chr21:33599000:1"
+    assert deletion["coordsEnd"] == "chr21:33599251:-1"
+    assert deletion["clusterId"] in {row["clusterId"] for row in read("clusters")}
+    assert any(row["gene"] == "TEST21" for row in read("breakend"))
+    assert not read("fusion")
+    for suffix in ("drivers", "links", "driver.catalog"):
+        read(suffix)
+    return len(calls)
+
+
 def exercise(work):
-    def run(expected):
+    results = work / "results" / TASK
+
+    def run():
         gwflow("run", TASK)
         gwflow("wait", TASK, "--interval", "1", "--timeout", "600")
-        assert (work / "results/summary/count.txt").read_text() == f"{expected}\n"
         row = status()
         assert row["next_action"] == "reuse" and row["attempt_id"], row
         return row["attempt_id"]
 
-    first = run(2)
+    first = run()
+    variants = check_fit(results)
     gwflow("clean", TASK, "--delete")
     assert status()["next_action"] == "reuse"
-    assert run(2) == first
-    (work / "profile.toml").write_text("[count]\nminimum_length = 2\n")
+    assert check_fit(results) == variants
+    assert run() == first
+    profile = work / "profile.toml"
+    profile.write_text(profile.read_text().replace("cores = 2", "cores = 1"))
     assert status()["next_action"] == "run"
-    second = run(1)
+    second = run()
     assert first != second
-    return {"initial_attempt": first, "changed_attempt": second}
+    assert check_fit(results) == variants
+    return {"initial_attempt": first, "changed_attempt": second, "variants": variants}
 
 
 def setup(work, image):
-    for name in ("workflow.py", "profile.toml", "lines.txt"):
+    for name in ("workflow.py", "profile.toml"):
         shutil.copy(ROOT / "example" / name, work)
+    shutil.copytree(ROOT / "example/fixture", work / "fixture")
     package = files("gwflow_hmftools_linx")
     assert Path(package).resolve().is_relative_to(Path(sys.prefix).resolve())
     manifest = json.loads(package.joinpath("image-manifest.json").read_text())
@@ -89,11 +113,11 @@ def main():
     os.chdir(work)
     evidence = setup(work, image)
     if evidence["image_registry_ref"]:
-        os.environ.pop("WORKFLOW_SIF", None)
+        os.environ.pop("LINX_SIF", None)
         cache = work / "image-cache"
         os.environ["GWFLOW_IMAGE_CACHE"] = str(cache)
     else:
-        os.environ["WORKFLOW_SIF"] = str(image)
+        os.environ["LINX_SIF"] = str(image)
     gwflow("config", "set", "backend", "local")
     with (work / "workers.log").open("w") as log:
         worker = subprocess.Popen([GWFLOW, "-b", "local", "workers", "-n", "2", "--max-memory", "4g"],

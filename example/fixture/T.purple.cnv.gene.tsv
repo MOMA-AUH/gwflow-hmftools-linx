@@ -1,0 +1,2 @@
+chromosome	start	end	gene	minCopyNumber	maxCopyNumber	somaticRegions	transcriptId	isCanonical	chromosomeBand	minRegions	minRegionStart	minRegionEnd	minRegionStartSupport	minRegionEndSupport	minRegionMethod	minMinorAlleleCopyNumber	relativeMinCopyNumber	depthWindowCount	gcContent	reportedStatus	driverType
+chr21	33599150	33599349	TEST21	0.9858	2.0061	2	ENSTTEST21	true	q23	1	33599001	33599250	DEL	DEL	STRUCTURAL_VARIANT	0.0000	0.6572	0	0.0000	NOT_REPORTED	LOH

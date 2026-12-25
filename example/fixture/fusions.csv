@@ -1,0 +1,2 @@
+Type,FiveGene,ThreeGene,PubMedId,CancerTypes,KnownExonTranscript,KnownExonUpRange,KnownExonDownRange,HighImpactPromiscuous,Overrides
+KNOWN_PAIR,TEST21,TEST22,,,,,,FALSE,
