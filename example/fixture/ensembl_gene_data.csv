@@ -1,0 +1,3 @@
+GeneId,GeneName,Chromosome,Strand,GeneStart,GeneEnd,KaryotypeBand,Synonyms
+ENSGTEST21,TEST21,21,1,33598000,33599100,q22,
+ENSGTEST22,TEST22,21,1,33599150,33600000,q22,

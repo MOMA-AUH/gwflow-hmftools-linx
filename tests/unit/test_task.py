@@ -1,46 +1,32 @@
-import shlex
-import subprocess
-import sys
-import tempfile
 import unittest
-from pathlib import Path
 
-from gwflow_hmftools_linx import CountParameters, Resources, TextInput, count_lines
+from gwflow_hmftools_linx import LinxReference, linx
 
-
-def build(minimum=1, **options):
-    return count_lines(text=TextInput("a file.txt"), parameters=CountParameters(minimum),
-                       **({"image": "/local/example.sif"} | options))
+FILES = ("purity", "purple_qc", "somatic_copy_numbers", "gene_copy_numbers",
+         "somatic_drivers", "somatic_sv_vcf", "somatic_sv_tbi")
 
 
-class CountTests(unittest.TestCase):
-    def test_validate_before_submission(self):
-        for value in (True, -1, 0.1, "2"):
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                build(value)
-        with self.assertRaises(ValueError):
-            build(image="relative.sif")
-        with self.assertRaises(ValueError):
-            TextInput("")
+def build(**changes):
+    args = dict(tumor="T", purple={k: k + ".file" for k in FILES},
+                reference=LinxReference("genes", "transcripts", "proteins", "splice", "panel", "fusions"),
+                resources=dict(cores=2, memory="4g", walltime="00:20:00"), image="/linx.sif")
+    return linx(**(args | changes))
 
-    def test_staged_input_and_result(self):
+
+class LinxTests(unittest.TestCase):
+    def test_purple_dependencies_and_reports(self):
         task = build()
-        target = task.targets["count"]
-        self.assertEqual(str(target.image), "/local/example.sif")
-        self.assertEqual(set(target.stage_as), {"input.txt"})
-        self.assertEqual(set(task.retained), {"count"})
-        with tempfile.TemporaryDirectory() as work:
-            Path(work, "input.txt").write_text("a\r\n\r\ncafé", encoding="utf-8")
-            for minimum, expected in ((0, 3), (1, 2), (2, 1), (5, 0)):
-                spec = build(minimum).targets["count"].spec
-                launch = "micromamba run -p /opt/conda/envs/runtime python "
-                self.assertTrue(spec.startswith(launch), spec)
-                args = spec.removeprefix(launch)
-                # Exercise the same arguments outside Apptainer for the offline test.
-                subprocess.run(["bash", "-ec", f"{shlex.quote(sys.executable)} {args}"], cwd=work, check=True)
-                self.assertEqual(Path(work, "count.txt").read_text(), f"{expected}\n")
+        target = task.targets["process"]
+        self.assertEqual(len(task.inputs), 13)
+        self.assertEqual(target.stage_as["purple/T.purple.sv.vcf.gz.tbi"], "somatic_sv_tbi.file")
+        self.assertEqual(target.stage_as["purple/T.purple.qc"], "purple_qc.file")
+        self.assertEqual(set(task.retained), {"svs", "clusters", "links", "breakends", "fusions",
+                                              "drivers", "driver_catalog"})
 
-    def test_only_analysis_changes_the_command(self):
-        spec = build().targets["count"].spec
-        self.assertNotEqual(spec, build(2).targets["count"].spec)
-        self.assertEqual(spec, build(resources=Resources(memory="2g")).targets["count"].spec)
+    def test_missing_input(self):
+        for name in FILES:
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
+                build(purple={k: k for k in FILES if k != name})
+        for args in (dict(tumor="invalid/"), dict(reference=None), dict(resources={}), dict(image="relative")):
+            with self.subTest(args=args), self.assertRaises((ValueError, TypeError)):
+                build(**args)
