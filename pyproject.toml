@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gwflow-hmftools-linx"
-version = "0.2.0"
+version = "0.3.0"
 description = "Run HMFtools LINX on paired GRCh38 sequencing data with gwflow"
 readme = "README.md"
 license = "MIT"

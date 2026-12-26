@@ -13,7 +13,13 @@ the same arguments and reads `germline_sv_vcf` and `germline_sv_tbi` from
 `links`, `breakends`, `disruptions`, and `driver_catalog`. Its files use the
 tumor ID even for a matched pair. Each task has its own resources.
 
-This version omits visualization and neoepitope reports. Scientific agreement with the
+The somatic task also retains six `vis_*` tables. Use `linx_visualize` with
+`annotations=analysis.outputs`, AMBER and COBALT outputs, the same reference,
+and the PURPLE fit from gwflow-hmftools-purple 0.4.0 or a compatible build.
+The task renders reportable events with the three copy-number tracks. The
+`reportable_plots` output is a ZIP of PNG files named by LINX. An empty
+archive means the visualizer emitted no reportable plots. The task omits
+nonreportable cluster plots and neoepitope reports. Scientific agreement with the
 upstream pipeline has not been evaluated.
 
 ## Install for a workflow
