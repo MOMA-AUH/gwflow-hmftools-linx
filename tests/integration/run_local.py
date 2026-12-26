@@ -19,6 +19,7 @@ from gwf.backends.local import get_socket_path
 ROOT = Path(__file__).resolve().parents[2]
 GWFLOW = Path(sys.prefix, "bin", "gwflow")
 TASK = "linx__example"
+GERMLINE = "linx_germline__example"
 
 
 def gwflow(*args):
@@ -26,8 +27,8 @@ def gwflow(*args):
                           stdout=subprocess.PIPE if "--json" in args else None)
 
 
-def status():
-    row, = json.loads(gwflow("status", TASK, "--json").stdout)["tasks"]
+def status(name=TASK):
+    row, = json.loads(gwflow("status", name, "--json").stdout)["tasks"]
     return row
 
 
@@ -51,6 +52,21 @@ def check_fit(directory):
     return len(calls)
 
 
+def check_germline(directory):
+    def read(suffix):
+        with (directory / f"T.linx.germline.{suffix}.tsv").open() as stream:
+            return list(csv.DictReader(stream, delimiter="\t"))
+
+    deletion, = read("disruption")
+    assert (deletion["type"], deletion["positionStart"], deletion["positionEnd"]) == (
+        "DEL", "33599000", "33599251"
+    )
+    assert any(row["gene"] == "TEST21" for row in read("breakend"))
+    assert any(row["svId"] == deletion["svId"] for row in read("svs"))
+    for name in ("clusters", "links", "driver.catalog"):
+        read(name)
+
+
 def exercise(work):
     results = work / "results" / TASK
 
@@ -61,6 +77,13 @@ def exercise(work):
         assert row["next_action"] == "reuse" and row["attempt_id"], row
         return row["attempt_id"]
 
+    gwflow("run", GERMLINE)
+    gwflow("wait", GERMLINE, "--interval", "1", "--timeout", "600")
+    germline = status(GERMLINE)
+    assert germline["next_action"] == "reuse" and germline["attempt_id"]
+    gwflow("clean", GERMLINE, "--delete")
+    check_germline(work / "results" / GERMLINE)
+    assert status(GERMLINE)["next_action"] == "reuse"
     first = run()
     variants = check_fit(results)
     gwflow("clean", TASK, "--delete")
@@ -73,7 +96,8 @@ def exercise(work):
     second = run()
     assert first != second
     assert check_fit(results) == variants
-    return {"initial_attempt": first, "changed_attempt": second, "variants": variants}
+    return {"initial_attempt": first, "changed_attempt": second, "variants": variants,
+            "germline_attempt": germline["attempt_id"]}
 
 
 def setup(work, image):

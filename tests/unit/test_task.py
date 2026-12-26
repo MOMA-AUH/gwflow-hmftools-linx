@@ -30,3 +30,18 @@ class LinxTests(unittest.TestCase):
         for args in (dict(tumor="invalid/"), dict(reference=None), dict(resources={}), dict(image="relative")):
             with self.subTest(args=args), self.assertRaises((ValueError, TypeError)):
                 build(**args)
+
+    def test_germline_uses_only_germline_calls_and_annotation_inputs(self):
+        from gwflow_hmftools_linx import linx_germline
+        args = dict(tumor="T", reference=LinxReference("genes", "transcripts", "proteins", "splice", "panel", "fusions"),
+                    resources=dict(cores=2, memory="4g", walltime="00:20:00"), image="/linx.sif")
+        calls = {"germline_sv_vcf": "calls.gz", "germline_sv_tbi": "calls.idx", "somatic_sv_vcf": "other.gz"}
+        analysis = linx_germline(purple=calls, **args)
+        self.assertCountEqual(analysis.inputs, ["calls.gz", "calls.idx", "genes", "transcripts",
+                                                "proteins", "splice", "panel"])
+        self.assertEqual(set(analysis.retained), {"svs", "clusters", "links", "breakends",
+                                                  "disruptions", "driver_catalog"})
+        self.assertEqual(analysis.retained["disruptions"][1], "T.linx.germline.disruption.tsv")
+        for missing in ("germline_sv_vcf", "germline_sv_tbi"):
+            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, missing):
+                linx_germline(purple={k: v for k, v in calls.items() if k != missing}, **args)
