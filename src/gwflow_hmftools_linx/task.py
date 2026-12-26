@@ -29,7 +29,10 @@ _PURPLE = {
     "somatic_drivers": "driver.catalog.somatic.tsv",
     "somatic_sv_vcf": "sv.vcf.gz", "somatic_sv_tbi": "sv.vcf.gz.tbi",
 }
+_VIS = ("vis_sv_data", "vis_segments", "vis_copy_number", "vis_fusion",
+        "vis_gene_exon", "vis_protein_domain")
 _REPORTS = {
+    **{key: key for key in _VIS},
     "svs": "svs", "clusters": "clusters", "links": "links", "breakends": "breakend",
     "fusions": "fusion", "drivers": "drivers", "driver_catalog": "driver.catalog",
 }
@@ -78,7 +81,7 @@ def _annotate(tumor, purple, reference, resources, image, *, germline):
         staged["fusions.csv"] = reference.known_fusions
         prefix = f"{tumor}.linx"
         flags = ["-sv_vcf", f"purple/{tumor}.purple.sv.vcf.gz", "-purple_dir", "purple",
-                 "-known_fusion_file", "fusions.csv", "-no_vis_files"]
+                 "-known_fusion_file", "fusions.csv", "-write_vis_data"]
     for key, suffix in calls.items():
         if purple.get(key) is None:
             raise ValueError(f"purple requires {key}")
@@ -96,4 +99,54 @@ def _annotate(tumor, purple, reference, resources, image, *, germline):
     ])
     for key, filename in outputs.items():
         task.retain(key, source=target.output(filename), path=filename)
+    return task
+
+
+@task_template
+def linx_visualize(*, tumor: str, annotations: Mapping, reference: LinxReference,
+                   amber: Mapping, cobalt: Mapping, purple: Mapping, resources: Mapping,
+                   image: str | Path | None = None) -> Task:
+    """Render a ZIP of reportable LINX event PNGs with matched copy-number tracks."""
+    if not isinstance(tumor, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", tumor):
+        raise ValueError("Invalid tumor name")
+    if len(tumor + ".purple.driver.catalog.somatic.tsv") > 255:
+        raise ValueError("Sample filename exceeds 255 bytes")
+    if not isinstance(reference, LinxReference):
+        raise TypeError("reference must be a LinxReference")
+    options, heap = job_budget(resources)
+    staged = {
+        "ensembl/ensembl_gene_data.csv": reference.gene_data,
+        "ensembl/ensembl_trans_exon_data.csv": reference.trans_exon_data,
+        "ensembl/ensembl_protein_features.csv": reference.protein_features,
+        "ensembl/ensembl_trans_splice_data.csv": reference.trans_splice_data,
+    }
+    for source, mapping, tool, suffixes in (
+        ("annotations", annotations, "linx",
+         {k: _REPORTS[k] + ".tsv" for k in (*_VIS, "breakends", "svs", "drivers")}),
+        ("amber", amber, "amber", {"b_allele_frequencies": "baf.tsv.gz"}),
+        ("cobalt", cobalt, "cobalt", {"read_depth_ratios": "ratio.tsv.gz"}),
+        ("purple", purple, "purple", {"purple_segments": "segment.tsv",
+                                     "somatic_drivers": "driver.catalog.somatic.tsv"}),
+    ):
+        for key, suffix in suffixes.items():
+            if not isinstance(mapping, Mapping) or mapping.get(key) is None:
+                raise ValueError(f"{source} requires {key}")
+            staged[f"{tool}/{tumor}.{tool}.{suffix}"] = mapping[key]
+    archive = f"{tumor}.linx.reportable.zip"
+    task = Task(inputs=list(staged.values()))
+    target = task.target("process", inputs=task.inputs, stage_as=staged, outputs=[archive],
+                         image=_image(image), **options)
+    runtime = ["micromamba", "run", "-p", "/opt/conda/envs/runtime"]
+    command = shlex.join([
+        *runtime, "linx", f"-Xmx{heap}m", "com.hartwig.hmftools.linx.visualiser.SvVisualiser",
+        "-sample", tumor, "-vis_file_dir", "linx", "-amber_dir", "amber",
+        "-cobalt_dir", "cobalt", "-purple_dir", "purple", "-ref_genome_version", "38",
+        "-ensembl_data_dir", "ensembl", "-circos", "/opt/conda/envs/runtime/bin/circos",
+        "-threads", str(options["cores"]), "-plot_reportable",
+        "-plot_out", "reportable/", "-data_out", "data/",
+    ])
+    pack = files(__package__).joinpath("archive_plots.py").read_text()
+    target << "mkdir -p reportable data && " + command + " && " + shlex.join(
+        [*runtime, "python", "-Ic", pack, archive])
+    task.retain("reportable_plots", source=target.output(archive), path=archive)
     return task
