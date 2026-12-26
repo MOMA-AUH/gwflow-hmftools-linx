@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import time
+from zipfile import ZipFile
 from importlib.metadata import version
 from importlib.resources import files
 from pathlib import Path
@@ -20,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 GWFLOW = Path(sys.prefix, "bin", "gwflow")
 TASK = "linx__example"
 GERMLINE = "linx_germline__example"
+PLOTS = "linx_visualize__example"
 
 
 def gwflow(*args):
@@ -90,6 +92,17 @@ def exercise(work):
     assert status()["next_action"] == "reuse"
     assert check_fit(results) == variants
     assert run() == first
+    gwflow("run", PLOTS)
+    gwflow("wait", PLOTS, "--interval", "1", "--timeout", "600")
+    assert status()["attempt_id"] == first
+    gwflow("clean", PLOTS, "--delete")
+    assert status(PLOTS)["next_action"] == "reuse"
+    with ZipFile(work / "results" / PLOTS / "T.linx.reportable.zip") as archive:
+        assert archive.testzip() is None
+        name, = archive.namelist()
+        assert name.startswith("T.cluster-") and name.endswith(".png")
+        with archive.open(name) as stream:
+            assert stream.read(8) == b"\x89PNG\r\n\x1a\n"
     profile = work / "profile.toml"
     profile.write_text(profile.read_text().replace("cores = 2", "cores = 1"))
     assert status()["next_action"] == "run"
@@ -97,7 +110,7 @@ def exercise(work):
     assert first != second
     assert check_fit(results) == variants
     return {"initial_attempt": first, "changed_attempt": second, "variants": variants,
-            "germline_attempt": germline["attempt_id"]}
+            "germline_attempt": germline["attempt_id"], "plot": name}
 
 
 def setup(work, image):
